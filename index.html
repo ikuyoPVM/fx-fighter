@@ -270,6 +270,7 @@ footer b{font-family:var(--mono);font-weight:500;color:var(--txt)}
         <button data-tf="H1">H1</button>
         <button data-tf="H4">H4</button>
         <button data-tf="D1">D1</button>
+        <button id="btnMA" class="on" title="显示或隐藏 MA20 / MA50 均线">MA</button>
         <span class="hint" id="chartHint">滚轮缩放 · 拖动平移 · 双击复位</span>
       </div>
     </div>
@@ -317,6 +318,8 @@ footer b{font-family:var(--mono);font-weight:500;color:var(--txt)}
           <input id="slPips" class="mono" placeholder="点" inputmode="numeric">
           <span class="lab" style="min-width:auto">止盈</span>
           <input id="tpPips" class="mono" placeholder="点" inputmode="numeric">
+          <button class="mini" data-risk="1" title="按 1% 净值风险 + 止损点数自动算手数">1%</button>
+          <button class="mini" data-risk="2" title="按 2% 净值风险 + 止损点数自动算手数">2%</button>
         </div>
         <div class="calc" id="calc">—</div>
         <div class="bigbtns">
@@ -419,8 +422,8 @@ window.__errs = [];
 })();
 </script>
 <script src="rates.js?v=16"></script>
-<script src="engine.js?v=16"></script>
-<script src="ui.js?v=16"></script>
+<script src="engine.js?v=17"></script>
+<script src="ui.js?v=17"></script>
 </body>
 </html>
 

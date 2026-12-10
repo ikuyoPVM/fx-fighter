@@ -778,6 +778,10 @@
       var slip = this._slippagePips(st, lots);
       price = side > 0 ? price + slip * def.pip : price - slip * def.pip;
       price = roundTo(price, def.digits);
+      if (req.sl || req.tp) {
+        var mChk = this._checkStops(side, price, req.sl, req.tp, st);
+        if (!mChk.ok) { this.diag.rejects++; this._log('reject', mChk.err); return mChk; }
+      }
       this.diag.slipSum += slip; this.diag.slipCount++;
       this.diag.maxSlip = Math.max(this.diag.maxSlip, slip);
       this.diag.slipPips = slip;
@@ -885,22 +889,26 @@
     px = roundTo(px, st.def.digits);
     var pl = this._posPL({ sym: pos.sym, side: pos.side, lots: closLots, openPx: pos.openPx }, px);
     var comm = closLots * COMMISSION_PER_LOT;
-    var swapShare = pos.swap * (closLots / pos.lots);
-    this.balance += pl - comm + 0;      // swap 已在结算时计入余额，这里只补价差与佣金
+    var origLots = pos.lots;
+    var share = closLots / origLots;
+    var openCommShare = pos.comm * share;
+    var totalComm = comm + openCommShare;
+    var swapShare = pos.swap * share;
+    this.balance += pl - comm;          // 开仓佣金与 swap 已提前计入余额，这里只补价差与平仓佣金
     this.diag.commission += comm;
     var rec = {
       ticket: pos.ticket, sym: pos.sym, side: pos.side, lots: closLots,
       openPx: pos.openPx, closePx: px, openT: pos.openT, closeT: this.clock,
-      pl: pl, comm: comm + pos.comm * (closLots / pos.lots), swap: swapShare,
-      net: pl - comm, pips: (px - pos.openPx) * pos.side / st.def.pip
+      pl: pl, comm: totalComm, swap: swapShare,
+      net: pl - totalComm + swapShare, pips: (px - pos.openPx) * pos.side / st.def.pip
     };
     this.history.push(rec);
     if (this.history.length > 3000) this.history.shift();
-    if (closLots >= pos.lots - 1e-9) {
+    if (closLots >= origLots - 1e-9) {
       this.positions.splice(idx, 1);
     } else {
-      pos.lots = roundLots(pos.lots - closLots);
-      pos.comm = pos.comm * (1 - closLots / (closLots + pos.lots));
+      pos.lots = roundLots(origLots - closLots);
+      pos.comm = Math.max(0, pos.comm - openCommShare);
       pos.swap -= swapShare;
     }
     this._log('close', '平仓 ' + rec.sym + ' ' + rec.lots + '手 @' + px + ' → ' + (rec.net >= 0 ? '+' : '') + rec.net.toFixed(2));
@@ -964,12 +972,13 @@
       var idx = self.positions.indexOf(pos);
       var pl = self._posPL({ sym: pos.sym, side: pos.side, lots: pos.lots, openPx: pos.openPx }, px);
       var comm = pos.lots * COMMISSION_PER_LOT;
+      var totalComm = pos.comm + comm;
       self.balance += pl - comm;
       self.diag.commission += comm;
       self.history.push({
         ticket: pos.ticket, sym: pos.sym, side: pos.side, lots: pos.lots,
         openPx: pos.openPx, closePx: roundTo(px, st.def.digits), openT: pos.openT, closeT: self.clock,
-        pl: pl, comm: pos.comm + comm, swap: pos.swap, net: pl - comm,
+        pl: pl, comm: totalComm, swap: pos.swap, net: pl - totalComm + pos.swap,
         pips: (px - pos.openPx) * pos.side / st.def.pip
       });
       self.positions.splice(idx, 1);
@@ -1017,13 +1026,14 @@
       var idx = this.positions.indexOf(worst);
       var pl2 = this._posPL({ sym: worst.sym, side: worst.side, lots: worst.lots, openPx: worst.openPx }, px);
       var comm = worst.lots * COMMISSION_PER_LOT;
+      var totalComm = worst.comm + comm;
       this.balance += pl2 - comm;
       this.diag.commission += comm;
       this.diag.stopOuts++;
       this.history.push({
         ticket: worst.ticket, sym: worst.sym, side: worst.side, lots: worst.lots,
         openPx: worst.openPx, closePx: roundTo(px, st.def.digits), openT: worst.openT, closeT: this.clock,
-        pl: pl2, comm: worst.comm + comm, swap: worst.swap, net: pl2 - comm, forced: true,
+        pl: pl2, comm: totalComm, swap: worst.swap, net: pl2 - totalComm + worst.swap, forced: true,
         pips: (px - worst.openPx) * worst.side / st.def.pip
       });
       this.positions.splice(idx, 1);

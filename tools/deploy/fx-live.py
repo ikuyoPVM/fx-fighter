@@ -20,12 +20,16 @@
 import datetime
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
+try:
+    import pwd
+    import grp
+except ImportError:
+    pwd = grp = None
 
 OUT = '/var/www/ikuyo.xyz/fx/live.js'
 STORE = '/var/lib/fx-live'
@@ -152,13 +156,67 @@ def write_live(ts, quote_ts, legs, src):
         'days': days,
     }
     text = 'window.FX_LIVE=' + json.dumps(payload, separators=(',', ':')) + ';\n'
-    fd, tmp = tempfile.mkstemp(dir='/tmp', prefix='live-', suffix='.js')
-    with os.fdopen(fd, 'w') as f:
-        f.write(text)
-    subprocess.run(['install', '-o', 'www-data', '-g', 'www-data', '-m', '644', tmp, OUT], check=True)
-    os.unlink(tmp)
+    out_dir = os.path.dirname(OUT) or '.'
+    fd, tmp = tempfile.mkstemp(dir=out_dir, prefix='.live-', suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w') as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o644)
+        if pwd and grp and os.geteuid() == 0:
+            try:
+                uid = pwd.getpwnam('www-data').pw_uid
+                gid = grp.getgrnam('www-data').gr_gid
+                os.chown(tmp, uid, gid)
+            except KeyError:
+                pass
+        os.replace(tmp, OUT)
+    except Exception:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
     today = days[-1]['tape'] if days else {}
     return len(text), {k: len(v.split(',')) for k, v in today.items()}
+
+
+def is_market_open(ts):
+    d = datetime.datetime.fromtimestamp(ts, datetime.UTC)
+    dow = d.weekday()  # 0=Mon .. 4=Fri, 5=Sat, 6=Sun
+    h = d.hour
+    if dow == 5:
+        return False
+    if dow == 6 and h < 21:
+        return False
+    if dow == 4 and h >= 21:
+        return False
+    return True
+
+
+def load_last_good():
+    now = int(time.time())
+    for back in (0, 1, 2):
+        path = day_file(now - back * 86400)
+        if not os.path.exists(path):
+            continue
+        last_legs = None
+        try:
+            with open(path) as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                        if isinstance(obj.get('legs'), dict):
+                            last_legs = obj['legs']
+                    except Exception:
+                        continue
+        except Exception:
+            continue
+        if last_legs:
+            return last_legs
+    return None
 
 
 def tick(last_good):
@@ -189,9 +247,16 @@ def tick(last_good):
 def main():
     os.makedirs(STORE, exist_ok=True)
     log('fx-live started, interval=%ds, out=%s' % (INTERVAL, OUT))
-    last_good = None
+    last_good = load_last_good()
+    if last_good:
+        log('restored last_good from archive: EURUSD=%.5f' % last_good.get('USD', 0))
     streak = 0
     while True:
+        now_ts = int(time.time())
+        if not is_market_open(now_ts):
+            log('market closed (weekend), sleeping 1800s')
+            time.sleep(1800)
+            continue
         last_good, ok, err = tick(last_good)
         wait = INTERVAL
         if ok:

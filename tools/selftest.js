@@ -66,6 +66,8 @@ ok('price at 23:59 pins to real close', near(pxEnd, eurusd.closes[idx], eurusd.c
 console.log('== stop loss / take profit ==');
 const eng3 = new FX.Engine(W, { seed: 3, balance: 100000, leverage: 100 });
 const s3 = eng3.sym['EURUSD'];
+const badSl = eng3.order({ sym: 'EURUSD', side: 1, lots: 0.5, type: 'market', sl: +(s3.ask - 0.00005).toFixed(5) });
+ok('market order rejects too-close SL', !badSl.ok, badSl.err);
 const closeToBid = s3.bid - 0.0030;
 const tpPx = s3.ask + 0.0030;
 const r3 = eng3.order({ sym: 'EURUSD', side: 1, lots: 0.5, type: 'market', sl: +closeToBid.toFixed(5), tp: +tpPx.toFixed(5) });
@@ -76,6 +78,8 @@ ok('SL or TP eventually fired or still open', eng3.history.length >= 1 || eng3.p
 if (eng3.history.length) {
   const h = eng3.history[0];
   ok('closed trade booked', h.lots > 0 && isFinite(h.net), h.sym + ' ' + h.pips.toFixed(1) + 'p net ' + h.net.toFixed(2));
+  ok('net includes round-trip comm and swap', near(h.net, h.pl - h.comm + h.swap, 1e-6),
+    'net=' + h.net.toFixed(2) + ' vs pl-comm+swap=' + (h.pl - h.comm + h.swap).toFixed(2));
 }
 
 console.log('== pending limit order ==');
